@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New York Air Quality</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    color-scheme: light;
+    --page:           #f9f9f7;
+    --surface-1:      #fcfcfb;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:           #e1e0d9;
+    --baseline:       #c3c2b7;
+    --border:         rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-2: #008300; --series-3: #e87ba4; --series-4: #eda100;
+    --accent: #2a78d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page:           #0d0d0d;
+      --surface-1:      #1a1a19;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:           #2c2c2a;
+      --baseline:       #383835;
+      --border:         rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-2: #008300; --series-3: #d55181; --series-4: #c98500;
+      --accent: #3987e5;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page:           #0d0d0d;
+    --surface-1:      #1a1a19;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid:           #2c2c2a;
+    --baseline:       #383835;
+    --border:         rgba(255,255,255,0.10);
+    --series-1: #3987e5; --series-2: #008300; --series-3: #d55181; --series-4: #c98500;
+    --accent: #3987e5;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 14px; line-height: 1.45;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 20px 48px; }
+
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+  header h1 { font-size: 20px; font-weight: 650; margin: 0; }
+  .asof { color: var(--text-muted); font-size: 13px; }
+  .pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+           background: #0ca30c; margin-right: 5px; vertical-align: 1px; }
+  .pulse.stale { background: var(--text-muted); }
+
+  .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px;
+         overflow: hidden; background: var(--surface-1); }
+  .seg button { border: 0; background: transparent; color: var(--text-secondary);
+                padding: 6px 12px; font: inherit; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .sitepick { position: relative; }
+  .sitepick > button { border: 1px solid var(--border); background: var(--surface-1);
+                       color: var(--text-primary); border-radius: 8px; padding: 6px 12px;
+                       font: inherit; cursor: pointer; }
+  .sitepick .menu { position: absolute; z-index: 1200; top: calc(100% + 4px); left: 0;
+                    background: var(--surface-1); border: 1px solid var(--border);
+                    border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14);
+                    max-height: 300px; overflow: auto; min-width: 260px; padding: 6px;
+                    display: none; }
+  .sitepick .menu.open { display: block; }
+  .sitepick label { display: flex; gap: 8px; align-items: center; padding: 5px 8px;
+                    border-radius: 6px; cursor: pointer; color: var(--text-secondary); }
+  .sitepick label:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+  .sitepick .hint { color: var(--text-muted); font-size: 12px; padding: 4px 8px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+           gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border);
+          border-radius: 12px; padding: 14px 16px; }
+  .tile .label { color: var(--text-secondary); font-size: 13px; }
+  .tile .value { font-size: 30px; font-weight: 600; margin-top: 2px; }
+  .tile .sub { color: var(--text-muted); font-size: 12.5px; margin-top: 2px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px;
+          color: var(--text-secondary); }
+  .chip .dot { width: 10px; height: 10px; border-radius: 50%;
+               box-shadow: 0 0 0 2px var(--surface-1); }
+
+  .card { background: var(--surface-1); border: 1px solid var(--border);
+          border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 14.5px; font-weight: 600; margin: 0 0 2px; }
+  .card .sub { color: var(--text-muted); font-size: 12.5px; margin-bottom: 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  @media (min-width: 900px) { .grid2 { grid-template-columns: 3fr 2fr; } }
+
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+  .legend .item { display: inline-flex; align-items: center; gap: 6px;
+                  color: var(--text-secondary); font-size: 12.5px; }
+  .legend .key { width: 16px; height: 0; border-top: 2px solid; border-radius: 2px; }
+
+  .refetching { opacity: .55; transition: opacity .15s; }
+
+  #map { height: 380px; border-radius: 8px; }
+  .maplegend { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+
+  svg text { font-family: inherit; }
+
+  .tooltip { position: fixed; z-index: 2000; pointer-events: none;
+             background: var(--surface-1); border: 1px solid var(--border);
+             border-radius: 8px; padding: 8px 10px; box-shadow: 0 6px 20px rgba(0,0,0,.16);
+             font-size: 12.5px; display: none; max-width: 260px; }
+  .tooltip .t-when { color: var(--text-muted); margin-bottom: 4px; }
+  .tooltip .row { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
+  .tooltip .k { width: 14px; height: 0; border-top: 2px solid; border-radius: 2px; flex: none; }
+  .tooltip .v { font-weight: 600; }
+  .tooltip .n { color: var(--text-secondary); }
+
+  .localbtn { margin-left: auto; border: 1px solid var(--border); background: var(--surface-1);
+              color: var(--text-primary); border-radius: 8px; padding: 6px 12px;
+              font: inherit; cursor: pointer; }
+  .localbtn:hover { border-color: var(--accent); }
+
+  .overlay { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.45);
+             display: flex; align-items: center; justify-content: center; }
+  .overlay[hidden] { display: none; }
+  .overlay-panel { background: var(--surface-1); border: 1px solid var(--border);
+                   border-radius: 14px; width: min(1040px, 94vw); height: min(760px, 92vh);
+                   display: flex; flex-direction: column; padding: 16px; gap: 10px; }
+  .overlay-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .overlay-head h2 { font-size: 15.5px; font-weight: 600; margin: 0; }
+  .overlay-head .est { font-size: 13px; color: var(--text-secondary); }
+  .overlay-head .x { margin-left: auto; border: 0; background: transparent;
+                     color: var(--text-muted); font-size: 22px; cursor: pointer;
+                     line-height: 1; padding: 4px 8px; }
+  .overlay-head .x:hover { color: var(--text-primary); }
+  #localmap { flex: 1; min-height: 320px; border-radius: 8px; }
+  .nearlist { display: flex; gap: 8px 18px; flex-wrap: wrap; max-height: 96px;
+              overflow-y: auto; font-size: 12.5px; color: var(--text-secondary); }
+  .nearlist .nrow { display: inline-flex; align-items: center; gap: 6px; }
+  .nearlist .nv { font-weight: 600; color: var(--text-primary); }
+
+  .aqi-pin { display: flex; align-items: center; justify-content: center;
+             border-radius: 50%; width: 30px; height: 30px; font-weight: 700;
+             font-size: 12px; box-shadow: 0 0 0 2px var(--surface-1); }
+  .poi-pin { display: flex; align-items: center; justify-content: center;
+             width: 30px; height: 30px; border-radius: 50%; background: var(--accent);
+             color: #fff; font-size: 15px; box-shadow: 0 0 0 2px var(--surface-1); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--text-muted); font-weight: 500;
+       border-bottom: 1px solid var(--baseline); padding: 6px 8px; }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  th.num { text-align: right; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>New York Air Quality</h1>
+    <span class="asof"><span class="pulse" id="pulse"></span><span id="asof">loading…</span></span>
+  </header>
+
+  <div class="filters" id="filters">
+    <div class="seg" id="rangeSeg" role="group" aria-label="Time range">
+      <button data-hours="24">24h</button>
+      <button data-hours="48">48h</button>
+      <button data-hours="72" aria-pressed="true">72h</button>
+      <button data-hours="168">7d</button>
+    </div>
+    <div class="seg" id="paramSeg" role="group" aria-label="Pollutant">
+      <button data-param="PM2.5" aria-pressed="true">PM2.5</button>
+      <button data-param="OZONE">Ozone</button>
+    </div>
+    <div class="sitepick" id="sitepick">
+      <button id="sitepickBtn" aria-haspopup="listbox">Sites (4)</button>
+      <div class="menu" id="sitemenu"></div>
+    </div>
+    <button class="localbtn" id="localBtn">Local view — Hell's Kitchen</button>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="card">
+    <h2>NowCast AQI — selected sites</h2>
+    <div class="sub" id="lineSub"></div>
+    <div id="linechart"></div>
+    <div class="legend" id="lineLegend"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Current NowCast AQI by site</h2>
+      <div class="sub">Ranked, latest hour with valid NowCast</div>
+      <div id="barchart"></div>
+    </div>
+    <div class="card">
+      <h2>Monitor map</h2>
+      <div class="sub">Colored by EPA AQI category</div>
+      <div id="map"></div>
+      <div class="maplegend" id="maplegend"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Current readings</h2>
+    <div class="sub" id="tableSub"></div>
+    <div style="overflow-x:auto"><table id="tbl">
+      <thead><tr>
+        <th>Site</th><th class="num">AQI</th><th>Category</th>
+        <th class="num" id="concHead">PM2.5 (µg/m³)</th><th>Updated (ET)</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </div>
+</div>
+
+<div class="overlay" id="localOverlay" hidden>
+  <div class="overlay-panel" role="dialog" aria-label="Local air quality map">
+    <div class="overlay-head">
+      <h2 id="localTitle">Local view</h2>
+      <span class="est" id="localEst"></span>
+      <button class="x" id="localClose" aria-label="Close">&times;</button>
+    </div>
+    <div id="localmap"></div>
+    <div class="nearlist" id="nearlist"></div>
+  </div>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+
+/* ── state ─────────────────────────────────────────────────────── */
+const S = {
+  parameter: "PM2.5",
+  hours: 72,
+  selected: [],            // aqsids, max 4, insertion order
+  slotOf: new Map(),       // aqsid -> series slot 1..4 (color follows entity)
+  latest: null,
+  seriesData: null,
+  allSites: [],
+};
+const SERIES_VARS = ["--series-1", "--series-2", "--series-3", "--series-4"];
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const seriesColor = (aqsid) =>
+  css(SERIES_VARS[(S.slotOf.get(aqsid.startsWith("fc:") ? "poi:hells-kitchen" : aqsid) ?? 1) - 1]);
+const fmtET = (iso, opts) => new Date(iso + "Z").toLocaleString("en-US",
+  { timeZone: "America/New_York", ...opts });
+
+function assignSlot(aqsid) {
+  const used = new Set(S.slotOf.values());
+  for (let s = 1; s <= 4; s++) if (!used.has(s)) { S.slotOf.set(aqsid, s); return; }
+}
+
+/* ── fetch ─────────────────────────────────────────────────────── */
+async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
+
+const POI_ID = "poi:hells-kitchen";
+async function loadLatest() {
+  S.latest = await getJSON(`/api/latest?parameter=${encodeURIComponent(S.parameter)}`);
+  if (!S.selected.length && S.latest.sites.length) {
+    S.selected.push(POI_ID); assignSlot(POI_ID);
+    for (const site of S.latest.sites.slice(0, 3)) { S.selected.push(site.aqsid); assignSlot(site.aqsid); }
+  }
+}
+async function loadSeries() {
+  const ids = S.selected.join(",");
+  S.seriesData = await getJSON(
+    `/api/series?parameter=${encodeURIComponent(S.parameter)}&hours=${S.hours}&aqsids=${encodeURIComponent(ids)}`);
+}
+async function loadNearby() {
+  try {
+    S.nearby = await getJSON(`/api/nearby?poi=hells-kitchen&parameter=${encodeURIComponent(S.parameter)}&k=10`);
+  } catch { S.nearby = null; }
+}
+async function loadForecast() {
+  if (!S.meta?.google_heatmap) { S.forecast = null; return; }
+  try { S.forecast = await getJSON("/api/forecast?poi=hells-kitchen"); }
+  catch { S.forecast = null; }
+}
+
+/* ── stat tiles ────────────────────────────────────────────────── */
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function chip(cat, color) {
+  const c = el("span", "chip");
+  const d = el("span", "dot"); d.style.background = color || "transparent";
+  c.append(d, document.createTextNode(cat || "–"));
+  return c;
+}
+function renderTiles() {
+  const box = document.getElementById("tiles");
+  box.replaceChildren();
+  const sites = S.latest.sites;
+  if (!sites.length) { box.append(el("div", "tile", "No data yet — backfill running?")); return; }
+  const worst = sites[0];
+  const aqis = sites.map((s) => s.aqi).sort((a, b) => a - b);
+  const median = aqis[Math.floor(aqis.length / 2)];
+
+  const t1 = el("div", "tile");
+  t1.append(el("div", "label", "Statewide max NowCast AQI"), el("div", "value", String(worst.aqi)), chip(worst.category, worst.color));
+  if (S.nearby?.estimate) {
+    const est = S.nearby.estimate;
+    const th = el("div", "tile");
+    th.append(el("div", "label", "Hell's Kitchen (estimated)"),
+              el("div", "value", String(est.aqi)), chip(est.category, est.color),
+              el("div", "sub", `IDW of ${est.n_monitors} monitors ≤ ${est.max_distance_km} km`));
+    box.append(th);
+  }
+  if (S.forecast) {
+    const fmtDay = (iso) => fmtET(iso, { weekday: "short", hour: "numeric" });
+    const c100 = S.forecast.clears_below_100, c50 = S.forecast.clears_below_50;
+    const tf = el("div", "tile");
+    tf.append(el("div", "label", "Forecast: clears below AQI 100"),
+              el("div", "value", c100 ? fmtDay(c100) : "not in 72h"),
+              el("div", "sub",
+                 (c50 ? `below 50 by ${fmtDay(c50)} · ` : "") + "ET · Google model, Hell's Kitchen"));
+    box.append(tf);
+  }
+  const t2 = el("div", "tile");
+  t2.append(el("div", "label", "Worst site"), el("div", "value", worst.site_name),
+            el("div", "sub", `${S.parameter} ${worst.value ?? "–"}`));
+  const t3 = el("div", "tile");
+  const medCat = sites.find((s) => s.aqi === median) || worst;
+  t3.append(el("div", "label", "Median site AQI"), el("div", "value", String(median)));
+  const t4 = el("div", "tile");
+  t4.append(el("div", "label", "Sites reporting"), el("div", "value", String(sites.length)),
+            el("div", "sub", `as of ${fmtET(S.latest.asof, { hour: "numeric", minute: "2-digit" })} ET`));
+  box.append(t1, t2, t3, t4);
+}
+
+/* ── line chart ────────────────────────────────────────────────── */
+const NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  return n;
+}
+function niceTicksAQI(max) {
+  const bounds = [50, 100, 150, 200, 300, 500];
+  const top = bounds.find((b) => b >= max) ?? 500;
+  const step = top <= 100 ? 25 : top <= 200 ? 50 : 100;
+  const ticks = [];
+  for (let v = 0; v <= top; v += step) ticks.push(v);
+  return ticks;
+}
+
+function renderLineChart() {
+  const host = document.getElementById("linechart");
+  host.replaceChildren();
+  const data = (S.seriesData?.series || []).filter((s) => S.selected.includes(s.aqsid));
+  let lastObsT = null;
+  if (S.forecast?.points?.length && S.selected.includes(POI_ID)) {
+    const key = S.parameter === "PM2.5" ? "pm25_aqi" : "ozone_aqi";
+    lastObsT = data.flatMap((s) => s.points).filter((p) => p.aqi != null)
+      .map((p) => p.t).sort().pop() ?? null;
+    const fpts = S.forecast.points
+      .filter((p) => p[key] != null && (!lastObsT || p.t > lastObsT))
+      .map((p) => ({ t: p.t, value: null, aqi: p[key] }));
+    if (fpts.length) data.push(
+      { aqsid: "fc:hk", site_name: "HK forecast", forecast: true, points: fpts });
+  }
+  document.getElementById("lineSub").textContent =
+    `${S.parameter === "PM2.5" ? "PM2.5 NowCast" : "Ozone 8-hr"} · last ${S.hours >= 48 ? (S.hours / 24) + " days" : S.hours + " hours"} · times in ET`;
+  if (!data.length) { host.append(el("div", "sub", "No series selected.")); renderLegend([]); return; }
+
+  const W = host.clientWidth || 760, H = 300, m = { t: 12, r: 90, b: 26, l: 40 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: H, role: "img",
+    "aria-label": "NowCast AQI time series for selected sites" });
+
+  const allPts = data.flatMap((s) => s.points.filter((p) => p.aqi != null));
+  if (!allPts.length) { host.append(el("div", "sub", "No valid AQI points in range.")); renderLegend(data); return; }
+  const times = allPts.map((p) => +new Date(p.t + "Z"));
+  const t0 = Math.min(...times), t1 = Math.max(...times);
+  const yTicks = niceTicksAQI(Math.max(...allPts.map((p) => p.aqi), 50));
+  const yMax = yTicks[yTicks.length - 1];
+  const x = (t) => m.l + ((t - t0) / Math.max(t1 - t0, 1)) * iw;
+  const y = (v) => m.t + ih - (v / yMax) * ih;
+
+  for (const v of yTicks) {
+    svg.append(svgEl("line", { x1: m.l, x2: m.l + iw, y1: y(v), y2: y(v),
+      stroke: v === 0 ? css("--baseline") : css("--grid"), "stroke-width": 1 }));
+    const lb = svgEl("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end",
+      fill: css("--text-muted"), "font-size": 11, style: "font-variant-numeric: tabular-nums" });
+    lb.textContent = v; svg.append(lb);
+  }
+  const hoursSpan = (t1 - t0) / 36e5;
+  const tickEvery = hoursSpan <= 26 ? 6 : hoursSpan <= 80 ? 12 : 24;
+  for (let t = t0; t <= t1; t += 36e5) {
+    const d = new Date(t);
+    if (d.getUTCHours() % tickEvery !== 0) continue;
+    const lb = svgEl("text", { x: x(t), y: H - 8, "text-anchor": "middle",
+      fill: css("--text-muted"), "font-size": 11 });
+    lb.textContent = fmtET(new Date(t).toISOString().slice(0, 19),
+      hoursSpan > 80 ? { month: "short", day: "numeric" } : { weekday: "short", hour: "numeric" });
+    svg.append(lb);
+  }
+
+  if (lastObsT) {  // observed | forecast divider
+    const nx = x(+new Date(lastObsT + "Z"));
+    svg.append(svgEl("line", { x1: nx, x2: nx, y1: m.t, y2: m.t + ih,
+      stroke: css("--baseline"), "stroke-width": 1 }));
+    const fl = svgEl("text", { x: nx + 5, y: m.t + 10, fill: css("--text-muted"), "font-size": 10.5 });
+    fl.textContent = "forecast →";
+    svg.append(fl);
+  }
+
+  const endLabels = [];
+  for (const s of data) {
+    const pts = s.points.filter((p) => p.aqi != null);
+    if (!pts.length) continue;
+    const dAttr = pts.map((p, i) =>
+      `${i ? "L" : "M"}${x(+new Date(p.t + "Z")).toFixed(1)},${y(p.aqi).toFixed(1)}`).join("");
+    svg.append(svgEl("path", { d: dAttr, fill: "none", stroke: seriesColor(s.aqsid),
+      "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round",
+      ...(s.forecast ? { "stroke-dasharray": "6 5" } : {}) }));
+    const last = pts[pts.length - 1];
+    svg.append(svgEl("circle", { cx: x(+new Date(last.t + "Z")), cy: y(last.aqi), r: 4,
+      fill: s.forecast ? css("--surface-1") : seriesColor(s.aqsid),
+      stroke: s.forecast ? seriesColor(s.aqsid) : css("--surface-1"), "stroke-width": 2 }));
+    endLabels.push({ y: y(last.aqi), name: s.site_name, color: seriesColor(s.aqsid), v: last.aqi });
+  }
+
+  endLabels.sort((a, b) => a.y - b.y);
+  const collides = endLabels.some((e, i) => i && e.y - endLabels[i - 1].y < 14);
+  if (!collides) for (const e of endLabels) {
+    const lb = svgEl("text", { x: m.l + iw + 8, y: e.y + 4, fill: css("--text-secondary"), "font-size": 11.5 });
+    lb.textContent = `${e.name} ${e.v}`;
+    svg.append(lb);
+  }
+
+  /* crosshair + unified tooltip */
+  const hair = svgEl("line", { y1: m.t, y2: m.t + ih, stroke: css("--baseline"),
+    "stroke-width": 1, visibility: "hidden" });
+  svg.append(hair);
+  const hit = svgEl("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent" });
+  svg.append(hit);
+  const tip = document.getElementById("tooltip");
+  const byHour = new Map();
+  for (const s of data) for (const p of s.points) {
+    if (p.aqi == null) continue;
+    const k = p.t;
+    if (!byHour.has(k)) byHour.set(k, []);
+    byHour.get(k).push({ name: s.site_name, aqsid: s.aqsid, aqi: p.aqi, value: p.value });
+  }
+  const hourKeys = [...byHour.keys()].sort();
+  function showTip(ev) {
+    if (!hourKeys.length) return;
+    const rect = svg.getBoundingClientRect();
+    const px = ((ev.clientX - rect.left) / rect.width) * W;
+    const t = t0 + ((px - m.l) / iw) * (t1 - t0);
+    let best = hourKeys[0], bd = Infinity;
+    for (const k of hourKeys) {
+      const d = Math.abs(+new Date(k + "Z") - t);
+      if (d < bd) { bd = d; best = k; }
+    }
+    hair.setAttribute("x1", x(+new Date(best + "Z")));
+    hair.setAttribute("x2", x(+new Date(best + "Z")));
+    hair.setAttribute("visibility", "visible");
+    tip.replaceChildren();
+    tip.append(el("div", "t-when", fmtET(best, { weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET"));
+    for (const r of byHour.get(best).sort((a, b) => b.aqi - a.aqi)) {
+      const row = el("div", "row");
+      const k = el("span", "k"); k.style.borderTopColor = seriesColor(r.aqsid);
+      row.append(k, el("span", "v", String(r.aqi)), el("span", "n", r.name));
+      tip.append(row);
+    }
+    tip.style.display = "block";
+    tip.style.left = Math.min(ev.clientX + 14, innerWidth - 280) + "px";
+    tip.style.top = (ev.clientY + 14) + "px";
+  }
+  hit.addEventListener("pointermove", showTip);
+  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; hair.setAttribute("visibility", "hidden"); });
+
+  host.append(svg);
+  renderLegend(data);
+}
+function renderLegend(data) {
+  const lg = document.getElementById("lineLegend");
+  lg.replaceChildren();
+  for (const s of data) {
+    const item = el("span", "item");
+    const key = el("span", "key"); key.style.borderTopColor = seriesColor(s.aqsid);
+    if (s.forecast) key.style.borderTopStyle = "dashed";
+    item.append(key, document.createTextNode(
+      s.forecast ? "HK forecast (Google model)" : s.site_name));
+    lg.append(item);
+  }
+}
+
+/* ── bar chart ─────────────────────────────────────────────────── */
+function renderBars() {
+  const host = document.getElementById("barchart");
+  host.replaceChildren();
+  const sites = (S.latest?.sites || []).slice(0, 12);
+  if (!sites.length) { host.append(el("div", "sub", "No data.")); return; }
+  const W = host.clientWidth || 620, rowH = 26, barH = 16, labelW = 150, valW = 44;
+  const H = sites.length * rowH + 6;
+  const iw = W - labelW - valW - 8;
+  const maxA = Math.max(...sites.map((s) => s.aqi), 50);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: H, role: "img",
+    "aria-label": "Current NowCast AQI by site, ranked" });
+  const tip = document.getElementById("tooltip");
+  sites.forEach((s, i) => {
+    const yy = i * rowH + (rowH - barH) / 2;
+    const w = Math.max((s.aqi / maxA) * iw, 2);
+    const name = svgEl("text", { x: labelW - 8, y: yy + barH - 4, "text-anchor": "end",
+      fill: css("--text-secondary"), "font-size": 12 });
+    name.textContent = s.site_name.length > 20 ? s.site_name.slice(0, 19) + "…" : s.site_name;
+    svg.append(name);
+    const bar = svgEl("path", {
+      d: `M${labelW},${yy} h${Math.max(w - 4, 0)} a4,4 0 0 1 4,4 v${barH - 8} a4,4 0 0 1 -4,4 h-${Math.max(w - 4, 0)} z`,
+      fill: css("--series-1") });
+    svg.append(bar);
+    const val = svgEl("text", { x: labelW + w + 6, y: yy + barH - 4,
+      fill: css("--text-muted"), "font-size": 12, style: "font-variant-numeric: tabular-nums" });
+    val.textContent = s.aqi;
+    svg.append(val);
+    const hit = svgEl("rect", { x: 0, y: i * rowH, width: W, height: rowH, fill: "transparent" });
+    hit.addEventListener("pointermove", (ev) => {
+      tip.replaceChildren();
+      tip.append(el("div", "t-when", s.site_name));
+      const row = el("div", "row");
+      row.append(el("span", "v", `AQI ${s.aqi}`), el("span", "n", s.category || ""));
+      tip.append(row);
+      const row2 = el("div", "row");
+      row2.append(el("span", "n", `${S.parameter}: ${s.value ?? "–"}`));
+      tip.append(row2);
+      tip.style.display = "block";
+      tip.style.left = Math.min(ev.clientX + 14, innerWidth - 280) + "px";
+      tip.style.top = (ev.clientY + 14) + "px";
+      bar.setAttribute("opacity", "0.8");
+    });
+    hit.addEventListener("pointerleave", () => { tip.style.display = "none"; bar.removeAttribute("opacity"); });
+    svg.append(hit);
+  });
+  host.append(svg);
+}
+
+/* ── heatmap layer (Google tiles if key set, else monitor IDW) ─── */
+const AQI_STOPS = [
+  [0, [0, 228, 0]], [50, [255, 255, 0]], [100, [255, 126, 0]],
+  [150, [255, 0, 0]], [200, [143, 63, 151]], [300, [126, 0, 35]], [500, [126, 0, 35]],
+];
+function aqiRGB(a) {
+  for (let i = 1; i < AQI_STOPS.length; i++) {
+    const [v1, c1] = AQI_STOPS[i - 1], [v2, c2] = AQI_STOPS[i];
+    if (a <= v2) { const t = Math.max((a - v1) / (v2 - v1), 0); return c1.map((c, j) => Math.round(c + t * (c2[j] - c))); }
+  }
+  return AQI_STOPS[AQI_STOPS.length - 1][1];
+}
+const HEAT_BOUNDS = [[40.3, -80.2], [45.3, -71.4]];
+function buildIDWOverlay() {
+  const sites = (S.latest?.sites || []).filter((s) => s.lat != null);
+  if (!sites.length) return null;
+  const W = 260, H = 200, cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d"), img = ctx.createImageData(W, H);
+  const [[lat0, lon0], [lat1, lon1]] = HEAT_BOUNDS;
+  for (let py = 0; py < H; py++) {
+    const lat = lat1 - (py / (H - 1)) * (lat1 - lat0);
+    const kx = 111 * Math.cos((lat * Math.PI) / 180);
+    for (let px = 0; px < W; px++) {
+      const lon = lon0 + (px / (W - 1)) * (lon1 - lon0);
+      let sw = 0, swv = 0, dmin = 1e9;
+      for (const s of sites) {
+        const d = Math.max(Math.hypot((s.lat - lat) * 111, (s.lon - lon) * kx), 0.5);
+        if (d < dmin) dmin = d;
+        const w = 1 / (d * d);
+        sw += w; swv += w * s.aqi;
+      }
+      const [r, g, b] = aqiRGB(swv / sw);
+      // fade to transparent where the nearest monitor is far — no false confidence
+      const alpha = Math.max(0, Math.min(1, 1 - (dmin - 15) / 65)) * 0.55;
+      const o = 4 * (py * W + px);
+      img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = b;
+      img.data[o + 3] = Math.round(alpha * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return L.imageOverlay(cv.toDataURL(), HEAT_BOUNDS, { interactive: false });
+}
+const heatLabel = () =>
+  S.meta?.google_heatmap ? "AQI heatmap (Google model)" : "AQI heatmap (monitor IDW)";
+function makeHeatLayer() {
+  if (S.meta?.google_heatmap) {
+    return L.tileLayer("/api/heatmap/{z}/{x}/{y}",
+      { opacity: 0.55, maxZoom: 16, attribution: "Air quality &copy; Google" });
+  }
+  return buildIDWOverlay();
+}
+function attachHeat(theMap, slot, defaultOn) {
+  // slot: object holding {layer, ctrl, mode} refs so refreshes preserve toggle state
+  const mode = S.meta?.google_heatmap ? "google" : "idw";
+  if (slot.layer && slot.mode === "google" && mode === "google") return; // tiles need no rebuild
+  slot.mode = mode;
+  const wasOn = slot.layer ? theMap.hasLayer(slot.layer) : defaultOn;
+  if (slot.layer) { theMap.removeLayer(slot.layer); slot.ctrl.remove(); slot.layer = null; }
+  const layer = makeHeatLayer();
+  if (!layer) return;
+  slot.layer = layer;
+  slot.ctrl = L.control.layers(null, { [heatLabel()]: layer },
+    { collapsed: false, position: "topright" }).addTo(theMap);
+  if (wasOn) layer.addTo(theMap);
+}
+const heatSlots = { main: {}, local: {} };
+
+/* ── map ───────────────────────────────────────────────────────── */
+let map, markerLayer, tileLayer;
+const CATS = [
+  ["Good", "#00e400"], ["Moderate", "#ffff00"], ["Unhealthy for Sensitive Groups", "#ff7e00"],
+  ["Unhealthy", "#ff0000"], ["Very Unhealthy", "#8f3f97"], ["Hazardous", "#7e0023"],
+];
+function isDark() {
+  const forced = document.documentElement.dataset.theme;
+  if (forced) return forced === "dark";
+  return matchMedia("(prefers-color-scheme: dark)").matches;
+}
+function initMap() {
+  map = L.map("map", { scrollWheelZoom: false }).setView([42.9, -75.6], 6);
+  tileLayer = L.tileLayer(
+    isDark()
+      ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+      : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+    { attribution: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 12 }).addTo(map);
+  markerLayer = L.layerGroup().addTo(map);
+  const lg = document.getElementById("maplegend");
+  lg.replaceChildren();
+  for (const [name, color] of CATS) lg.append(chip(name, color));
+}
+function renderMap() {
+  if (!map) initMap();
+  attachHeat(map, heatSlots.main, true);
+  markerLayer.clearLayers();
+  for (const s of S.latest?.sites || []) {
+    if (s.lat == null || s.lon == null) continue;
+    const mk = L.circleMarker([s.lat, s.lon], {
+      radius: 8, fillColor: s.color, fillOpacity: 1,
+      color: isDark() ? "#1a1a19" : "#fcfcfb", weight: 2,
+    });
+    const div = el("div");
+    div.append(el("div", "", s.site_name),
+               el("div", "", `AQI ${s.aqi} — ${s.category}`),
+               el("div", "", `${S.parameter}: ${s.value ?? "–"}`));
+    mk.bindPopup(div);
+    markerLayer.addLayer(mk);
+  }
+}
+
+/* ── local view overlay ────────────────────────────────────────── */
+let lmap, lmarkers;
+const darkText = new Set(["#00e400", "#ffff00"]);
+function renderLocal() {
+  if (document.getElementById("localOverlay").hidden || !S.nearby) return;
+  const nb = S.nearby;
+  document.getElementById("localTitle").textContent = `Local view — ${nb.poi.name}`;
+  const estEl = document.getElementById("localEst");
+  estEl.replaceChildren();
+  if (nb.estimate) {
+    estEl.append(document.createTextNode(`Estimated ${S.parameter} AQI ${nb.estimate.aqi} · `));
+    estEl.append(chip(nb.estimate.category, nb.estimate.color));
+  }
+  if (!lmap) {
+    lmap = L.map("localmap", { scrollWheelZoom: true }).setView([nb.poi.lat, nb.poi.lon], 12);
+    L.tileLayer(
+      isDark()
+        ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+      { attribution: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 16 }).addTo(lmap);
+    for (const r of [2000, 5000, 10000]) {
+      L.circle([nb.poi.lat, nb.poi.lon], { radius: r, fill: false,
+        color: css("--baseline"), weight: 1, opacity: 0.7 }).addTo(lmap);
+    }
+    lmarkers = L.layerGroup().addTo(lmap);
+    L.marker([nb.poi.lat, nb.poi.lon], {
+      icon: L.divIcon({ className: "", html: '<div class="poi-pin">&#9733;</div>',
+                        iconSize: [30, 30], iconAnchor: [15, 15] }),
+    }).addTo(lmap).bindPopup(nb.poi.name);
+  }
+  attachHeat(lmap, heatSlots.local, true);
+  lmarkers.clearLayers();
+  for (const m of nb.monitors) {
+    // aqi + color are server-generated (int + fixed hex), safe for divIcon html
+    const ink = darkText.has(m.color) ? "#0b0b0b" : "#ffffff";
+    const mk = L.marker([m.lat, m.lon], {
+      icon: L.divIcon({ className: "",
+        html: `<div class="aqi-pin" style="background:${m.color};color:${ink}">${m.aqi}</div>`,
+        iconSize: [30, 30], iconAnchor: [15, 15] }),
+    });
+    const div = el("div");
+    div.append(el("div", "", m.site_name),
+               el("div", "", `AQI ${m.aqi} — ${m.category}`),
+               el("div", "", `${S.parameter}: ${m.value ?? "–"} · ${m.distance_km} km away`));
+    mk.bindPopup(div);
+    lmarkers.addLayer(mk);
+  }
+  const list = document.getElementById("nearlist");
+  list.replaceChildren();
+  for (const m of nb.monitors) {
+    const row = el("span", "nrow");
+    const d = el("span", "dot"); d.style.cssText =
+      `width:9px;height:9px;border-radius:50%;background:${m.color};box-shadow:0 0 0 2px var(--surface-1)`;
+    row.append(d, el("span", "nv", String(m.aqi)),
+               document.createTextNode(`${m.site_name} · ${m.distance_km} km`));
+    list.append(row);
+  }
+}
+function openLocal() {
+  document.getElementById("localOverlay").hidden = false;
+  renderLocal();
+  setTimeout(() => lmap && lmap.invalidateSize(), 60);
+}
+function closeLocal() { document.getElementById("localOverlay").hidden = true; }
+document.getElementById("localBtn").addEventListener("click", openLocal);
+document.getElementById("localClose").addEventListener("click", closeLocal);
+document.getElementById("localOverlay").addEventListener("click", (e) => {
+  if (e.target === document.getElementById("localOverlay")) closeLocal();
+});
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeLocal(); });
+
+/* ── table ─────────────────────────────────────────────────────── */
+function renderTable() {
+  const tb = document.querySelector("#tbl tbody");
+  tb.replaceChildren();
+  document.getElementById("concHead").textContent =
+    S.parameter === "PM2.5" ? "PM2.5 (µg/m³)" : "Ozone (ppb)";
+  document.getElementById("tableSub").textContent =
+    `${(S.latest?.sites || []).length} sites · NowCast AQI, latest valid hour`;
+  for (const s of S.latest?.sites || []) {
+    const tr = document.createElement("tr");
+    const tdName = el("td", "", s.site_name);
+    const tdA = el("td", "num", String(s.aqi));
+    const tdC = el("td"); tdC.append(chip(s.category, s.color));
+    const tdV = el("td", "num", s.value == null ? "–" : String(s.value));
+    const tdT = el("td", "", fmtET(s.timestamp_gmt, { month: "short", day: "numeric", hour: "numeric" }));
+    tr.append(tdName, tdA, tdC, tdV, tdT);
+    tb.append(tr);
+  }
+}
+
+/* ── site picker ───────────────────────────────────────────────── */
+function toggleSelection(id) {
+  if (S.selected.includes(id)) {
+    S.selected = S.selected.filter((x) => x !== id);
+    S.slotOf.delete(id);
+  } else {
+    if (S.selected.length >= 4) {           // FIFO: adding a 5th evicts the oldest
+      const oldest = S.selected.shift();
+      S.slotOf.delete(oldest);
+    }
+    S.selected.push(id);
+    assignSlot(id);
+  }
+}
+function pickerRow(id, labelText) {
+  const lb = document.createElement("label");
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = S.selected.includes(id);
+  cb.addEventListener("change", async () => {
+    toggleSelection(id);
+    document.getElementById("sitepickBtn").textContent = `Sites (${S.selected.length})`;
+    renderSitePicker(true);
+    await withRefetch(loadSeries);
+    renderLineChart();
+  });
+  lb.append(cb, document.createTextNode(labelText));
+  return lb;
+}
+function renderSitePicker(force) {
+  const menu = document.getElementById("sitemenu");
+  // don't rebuild under the user's cursor on the 60s poll
+  if (!force && menu.classList.contains("open")) return;
+  menu.replaceChildren();
+  menu.append(el("div", "hint", "Up to 4 series — adding a 5th replaces the oldest"));
+  const est = S.nearby?.estimate;
+  menu.append(pickerRow(POI_ID, `Hell's Kitchen (est.)${est ? ` — AQI ${est.aqi}` : ""}`));
+  for (const s of S.latest?.sites || []) {
+    menu.append(pickerRow(s.aqsid, `${s.site_name} — AQI ${s.aqi}`));
+  }
+}
+
+/* ── orchestration ─────────────────────────────────────────────── */
+async function withRefetch(fn) {
+  document.querySelectorAll(".card, .tiles").forEach((n) => n.classList.add("refetching"));
+  try { await fn(); } finally {
+    document.querySelectorAll(".card, .tiles").forEach((n) => n.classList.remove("refetching"));
+  }
+}
+function renderAll() {
+  renderTiles(); renderLineChart(); renderBars(); renderMap(); renderTable(); renderSitePicker();
+  renderLocal();
+  document.getElementById("sitepickBtn").textContent = `Sites (${S.selected.length})`;
+}
+async function fullLoad() {
+  if (!S.meta) { try { S.meta = await getJSON("/api/meta"); } catch { S.meta = {}; } }
+  await loadLatest(); await Promise.all([loadSeries(), loadNearby(), loadForecast()]);
+  const asof = document.getElementById("asof");
+  asof.textContent = S.latest.asof
+    ? `NowCast as of ${fmtET(S.latest.asof, { weekday: "short", hour: "numeric", minute: "2-digit" })} ET · refreshes every 60s`
+    : "no data yet";
+  renderAll();
+}
+
+document.getElementById("rangeSeg").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#rangeSeg button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  S.hours = +b.dataset.hours;
+  await withRefetch(loadSeries); renderLineChart();
+});
+document.getElementById("paramSeg").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#paramSeg button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  S.parameter = b.dataset.param;
+  await withRefetch(fullLoad);
+});
+document.getElementById("sitepickBtn").addEventListener("click", () =>
+  document.getElementById("sitemenu").classList.toggle("open"));
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".sitepick")) document.getElementById("sitemenu").classList.remove("open");
+});
+addEventListener("resize", () => { renderLineChart(); renderBars(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (map) { map.remove(); map = null; }
+  if (lmap) { lmap.remove(); lmap = null; }
+  heatSlots.main = {}; heatSlots.local = {};
+  renderAll();
+});
+
+fullLoad().catch((e) => { document.getElementById("asof").textContent = "backend unreachable: " + e; });
+setInterval(async () => {
+  try {
+    try { S.meta = await getJSON("/api/meta"); } catch {}
+    await loadLatest(); await Promise.all([loadSeries(), loadNearby(), loadForecast()]);
+    document.getElementById("pulse").classList.remove("stale");
+    renderAll();
+  } catch { document.getElementById("pulse").classList.add("stale"); }
+}, 60_000);
+</script>
+</body>
+</html>

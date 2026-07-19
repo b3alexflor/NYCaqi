@@ -1,4 +1,4 @@
-# NewYork — Regional Climate Analysis
+# New York Metro Area (I was bored and it was smoggy outside)
 
 New York State regional climate analysis: a wired data-ingestion layer
 (satellite, gridded climate, hydrology, agriculture, air quality) plus a
